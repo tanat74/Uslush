@@ -1,9 +1,10 @@
 """Telegram message handlers for supported media attachments."""
 
 import logging
+from pathlib import PurePath
 
 from telegram import Message, Update
-from telegram.constants import ChatAction
+from telegram.constants import ChatAction, ChatType
 from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from bot.queue import DeduplicationQueue, TranscriptionTask
@@ -15,6 +16,16 @@ TELEGRAM_DOWNLOAD_LIMIT = 20 * 1024 * 1024
 MSG_FILE_TOO_BIG = "Файл больше 20 МБ, сожмите или обрежьте."
 MSG_REPLACED = "Предыдущее необработанное сообщение заменено этим."
 MSG_ACCESS_DENIED = "Доступ запрещён."
+MSG_UNSUPPORTED = "Нужен аудио- или видеофайл с расширением, например .mp3, .m4a или .mp4."
+MEDIA_EXTENSIONS = frozenset({
+    ".aac", ".ac3", ".aif", ".aiff", ".alac", ".amr", ".ape", ".caf",
+    ".flac", ".m4a", ".m4b", ".mka", ".mp2", ".mp3", ".oga", ".ogg",
+    ".opus", ".wav", ".weba", ".wma", ".3gp", ".3g2", ".avi", ".flv",
+    ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".mts",
+    ".ogv", ".ts", ".vob", ".webm", ".wmv",
+    ".aa", ".asf", ".au", ".dv", ".f4v", ".isma", ".ismv", ".kux",
+    ".mj2", ".mxf", ".nut", ".w64",
+})
 
 
 def _is_too_big(file_size: int | None) -> bool:
@@ -28,11 +39,21 @@ async def _enqueue(
     file_id: str,
     file_size: int | None,
     media_type: str,
+    file_name: str | None = None,
 ) -> None:
     """Reject oversized media, otherwise put a transcription task on the queue."""
     msg: Message | None = update.effective_message
     if msg is None:
         return
+
+    if media_type not in {"voice", "video_note"}:
+        extension = PurePath(file_name or "").suffix.lower()
+        if extension not in MEDIA_EXTENSIONS:
+            if update.effective_chat.type == ChatType.PRIVATE:
+                await msg.reply_text(MSG_UNSUPPORTED)
+            return
+        if extension == ".m4a":
+            media_type = "m4a"
 
     user = update.effective_user
     if user is None:
@@ -115,18 +136,15 @@ async def _handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         file_id=video.file_id,
         file_size=video.file_size,
         media_type="video",
+        file_name=video.file_name,
     )
 
 
 async def _handle_audio_file(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     msg = update.effective_message
     media = msg.audio or msg.document
-    mime = (media.mime_type or "").lower()
-    is_m4a = (media.file_name or "").lower().endswith(".m4a") or mime in {
-        "audio/mp4", "audio/m4a", "audio/x-m4a",
-    }
     await _enqueue(update, context, file_id=media.file_id, file_size=media.file_size,
-                   media_type="m4a" if is_m4a else "attachment")
+                   media_type="attachment", file_name=media.file_name)
 
 
 def register_handlers(

@@ -7,6 +7,7 @@ from telegram.constants import ChatAction
 
 from bot.handlers import (
     MSG_ACCESS_DENIED,
+    MSG_UNSUPPORTED,
     MSG_FILE_TOO_BIG,
     MSG_REPLACED,
     TELEGRAM_DOWNLOAD_LIMIT,
@@ -42,6 +43,7 @@ def make_update(
         update.effective_message.video_note.file_id = file_id
         update.effective_message.video_note.file_size = file_size
     elif media_type == "video":
+        update.effective_message.video.file_name = "clip.mp4"
         update.effective_message.video.file_id = file_id
         update.effective_message.video.file_size = file_size
 
@@ -60,11 +62,11 @@ def make_context(queue: DeduplicationQueue, allowed_user_ids: frozenset[int] = f
 @pytest.mark.parametrize("kind,name,mime,expected", [
     ("audio", "запись.m4a", "audio/mp4", "m4a"),
     ("document", "запись.M4A", "application/octet-stream", "m4a"),
-    ("document", None, "audio/x-m4a", "m4a"),
     ("audio", "запись.mp3", "audio/mpeg", "attachment"),
     ("document", "recording.webm", "application/octet-stream", "attachment"),
-    ("document", None, None, "attachment"),
-    ("document", "notes.pdf", "application/pdf", "attachment"),
+    ("document", "лекция.FLAC", None, "attachment"),
+    ("document", "запись.W64", None, "attachment"),
+    ("document", "интервью.ismv", None, "attachment"),
 ])
 async def test_audio_attachment(kind, name, mime, expected):
     queue = DeduplicationQueue()
@@ -75,6 +77,30 @@ async def test_audio_attachment(kind, name, mime, expected):
     await _handle_audio_file(update, make_context(queue))
     task = queue._deque[0]
     assert (task.file_id, task.media_type) == ("recording", expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chat", ["private", "group", "supergroup", "channel"])
+@pytest.mark.parametrize("kind,name", [
+    ("document", "report.mp3.pdf"), ("document", None), ("audio", "file"), ("video", "file.zip"),
+    ("document", "stream.m3u8"), ("document", "captions.vtt"), ("document", "image.png"),
+])
+async def test_unsupported_attachment(chat, kind, name):
+    queue = DeduplicationQueue()
+    update = make_update(1, 100, "file", kind)
+    update.effective_chat.type = chat
+    msg = update.effective_message
+    msg.audio = None
+    setattr(msg, kind, MagicMock(file_name=name, mime_type="audio/mpeg"))
+    context = make_context(queue)
+    handler = _handle_video if kind == "video" else _handle_audio_file
+    await handler(update, context)
+    assert not queue._deque
+    context.bot.send_chat_action.assert_not_awaited()
+    if chat == "private":
+        msg.reply_text.assert_awaited_once_with(MSG_UNSUPPORTED)
+    else:
+        msg.reply_text.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
