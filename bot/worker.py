@@ -6,8 +6,8 @@ import logging
 from telegram.constants import ChatAction
 from telegram.error import RetryAfter
 
+from bot.asr import AsrUnavailableError, Transcriber, TranscriptionTimeoutError
 from bot.queue import DeduplicationQueue, TranscriptionTask
-from bot.gigaam import AsrUnavailableError, GigaAMClient, TranscriptionTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +132,7 @@ class ProgressiveReply:
 
 async def run_worker(
     queue: DeduplicationQueue,
-    client: GigaAMClient,
+    client: Transcriber,
     bot,
 ) -> None:
     """Download, transcribe and progressively publish each queued recording."""

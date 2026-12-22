@@ -6,12 +6,7 @@ from collections.abc import Callable
 import httpx
 
 
-class AsrUnavailableError(RuntimeError):
-    pass
-
-
-class TranscriptionTimeoutError(RuntimeError):
-    pass
+from bot.asr import AsrUnavailableError, TranscriptionTimeoutError
 
 
 class GigaAMClient:

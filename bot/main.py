@@ -13,9 +13,9 @@ from urllib.parse import quote
 
 from telegram.ext import Application, ApplicationBuilder
 
+from bot.asr import create_transcriber
 from bot.config import load_config
 from bot.handlers import register_handlers
-from bot.gigaam import GigaAMClient
 from bot.queue import DeduplicationQueue
 from bot.worker import run_worker
 
@@ -88,8 +88,8 @@ def main() -> None:
     _install_token_redaction(config.bot_token)
 
     queue = DeduplicationQueue()
-    client = GigaAMClient(config.gigaam_base_url, config.gigaam_model,
-                          config.gigaam_api_key, config.gigaam_timeout)
+    client = create_transcriber(config)
+    logger.info("ASR provider: %s", config.asr_provider)
     worker_task: asyncio.Task | None = None
     heartbeat_task: asyncio.Task | None = None
 
